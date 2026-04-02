@@ -1,0 +1,166 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// 角色枚举
+enum Role {
+  REPRESENTATIVE // 代表
+  MANAGER        // 负责人
+  ADMIN          // 管理员
+}
+
+// 用户表
+model User {
+  id        String   @id @default(cuid())
+  username  String   @unique
+  password  String
+  role      Role
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // 代表关联的项目
+  representedProjects Project[] @relation("RepresentativeProjects")
+  // 负责的项目
+  managedProjects Project[] @relation("ManagerProjects")
+}
+
+// 预设流程表
+model PresetFlow {
+  id             String   @id @default(cuid())
+  name           String
+  order          Int      @default(0) // 排序
+  isShow         Boolean  @default(true) // 是否在展示中显示
+  warningEnabled Boolean  @default(false) // 是否启用警告功能
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // 子流程
+  subFlows     SubFlow[]
+  // 项目使用的流程
+  projectFlows ProjectFlow[]
+  // 该流程的警告规则
+  warnings     ProgressWarning[]
+}
+
+// 子流程表
+model SubFlow {
+  id          String       @id @default(cuid())
+  name        String
+  order       Int          // 排序
+  presetFlowId String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  // 关联的预设流程
+  presetFlow  PresetFlow   @relation(fields: [presetFlowId], references: [id], onDelete: Cascade)
+  // 分支流程
+  branchFlows BranchFlow[]
+  // 项目流程进度
+  projectFlowProgresses ProjectFlowProgress[]
+}
+
+// 分支流程表
+model BranchFlow {
+  id        String      @id @default(cuid())
+  name      String
+  order     Int         // 排序
+  subFlowId String
+  parentId  String?     // 父分支ID，用于创建嵌套分支结构
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  // 关联的子流程
+  subFlow    SubFlow     @relation(fields: [subFlowId], references: [id], onDelete: Cascade)
+  // 父分支
+  parent     BranchFlow? @relation("BranchHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  // 子分支
+  children   BranchFlow[] @relation("BranchHierarchy")
+}
+
+// 项目表
+model Project {
+  id           String   @id @default(cuid())
+  name         String
+  managerId    String   // 负责人
+  representativeId String // 代表
+  startDate    DateTime // 开始时间
+  endDate      DateTime // 结束时间
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // 关联负责人
+  manager User @relation("ManagerProjects", fields: [managerId], references: [id])
+  // 关联代表
+  representative User @relation("RepresentativeProjects", fields: [representativeId], references: [id])
+  // 项目流程
+  projectFlows ProjectFlow[]
+}
+
+// 项目流程表
+model ProjectFlow {
+  id          String   @id @default(cuid())
+  projectId   String
+  presetFlowId String
+  name        String   // 流程名称（默认使用预设流程名，可修改）
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // 关联项目
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // 关联预设流程（包含警告规则）
+  presetFlow PresetFlow @relation(fields: [presetFlowId], references: [id])
+  // 流程进度
+  progresses ProjectFlowProgress[]
+}
+
+// 项目流程进度表（记录每个子流程的当前进度）
+model ProjectFlowProgress {
+  id           String   @id @default(cuid())
+  projectFlowId String
+  subFlowId    String
+  branchFlowId String?  // 可选：分支流程ID
+  isCurrent    Boolean  @default(false) // 是否为当前选中显示的进度
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // 关联项目流程
+  projectFlow ProjectFlow @relation(fields: [projectFlowId], references: [id], onDelete: Cascade)
+  // 关联子流程
+  subFlow SubFlow @relation(fields: [subFlowId], references: [id], onDelete: Cascade)
+
+  @@unique([projectFlowId, subFlowId, branchFlowId])
+}
+
+// 系统配置表
+model SystemConfig {
+  id         String   @id @default(cuid())
+  key        String   @unique // 配置键名
+  value      String   // 配置值
+  description String? // 配置描述
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// 进度警告规则表
+model ProgressWarning {
+  id                String   @id @default(cuid())
+  presetFlowId      String   // 关联的预设流程ID
+  month             Int      // 第几个月（从1开始）
+  targetSubFlowId   String?  // 应该达到的子流程ID
+  targetBranchFlowId String? // 应该达到的分支流程ID
+  isEnabled         Boolean  @default(true) // 是否启用
+  message           String   // 警告提示消息
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // 关联的预设流程
+  presetFlow PresetFlow @relation(fields: [presetFlowId], references: [id], onDelete: Cascade)
+}
